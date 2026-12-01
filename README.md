@@ -1,19 +1,161 @@
-﻿# lumoqb_FW
+# LumoQB — AI Assistance only
 
-Internet radio portion of the Lumoqb firmware, extracted from `lumoqb/02_FW`.
-This is a reference extraction, not a standalone build: the radio code still depends on `main.cpp`
-globals (Wi-Fi, display, orientation) that live in the main firmware repo.
+Branch `02_AI_Assistance` is a standalone PlatformIO project for the original
+**ESP32 / 16 MB LumoQB cube**. It boots directly into the AI assistant and
+shows the same animated face on all six displays. Tap the cube, wait for
+**Listening**, speak, then pause for a reply. Follow-up questions share the
+connected conversation. Pressing Enter in the serial monitor also starts it.
 
-Branch `01_internet_radio` layout:
+This branch contains the microphone, speaker, tap sensor, display driver,
+verified Wi-Fi transport and a minimal AI backend. It has **no BLE**, phone
+provisioning, companion app, radio, clock/weather/stock apps, dashboard, NFC,
+SD recording, welcome MP3, theme loader or OTA update service. Wi-Fi is only
+used to reach the backend and synchronize the clock for TLS verification.
 
-| Path | Contents |
-|---|---|
-| `src/radio_buffer.h` | 8 KB jitter buffer between socket and decoder |
-| `src/esp32_audio_task.h` | MP3 task, Helix decoder, I2S output, volume |
-| `src/radio_visualizer.h`, `include/RadioVizMotion.h` | 8-band Goertzel spectrum and bar easing |
-| `src/ferrofluid_radio.h` | Ferrofluid visual driven by radio audio |
-| `src/face_settings.h`, `src/world_faces.h` | Per-side station choice, BLE validation, NVS |
-| `src/main_radio_excerpt.cpp` | Radio-only excerpt of `main.cpp`: catalog, connect, stop, retry |
-| `include/knobes.h` | Timing constants (`RADIO_*`) and build config |
-| `app/world-directory.js` | Phone-side station search and validation |
-| `docs/internet-radio-architecture.html` | Architecture diagram and notes |
+## 1. Set your hardcoded Wi-Fi and backend
+
+Copy the example; edit the new file:
+
+```powershell
+Copy-Item include/local_config.example.h include/local_config.h
+```
+
+```cpp
+#define AI_WIFI_SSID "YOUR_WIFI_NAME"
+#define AI_WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
+#define LUMO_AI_BASE_URL "https://ai.your-domain.com"
+#define LUMO_AI_DEVICE_TOKEN "YOUR_RANDOM_BACKEND_DEVICE_TOKEN"
+```
+
+These values are compiled into the firmware. There is no Wi-Fi setup screen,
+BLE provisioning or saved-network manager. `local_config.h` is ignored by Git.
+The checked-in example has placeholders, not the author's Wi-Fi or tokens.
+Without local configuration the project builds but does not connect to AI.
+
+The URL must be HTTPS, port 443, host only, without a trailing slash. Deploy
+the included backend at that host; it accepts `/api/lumo-live-cube` and
+`/api/lumo-text`. Its certificate must chain to `include/BackendCA.h` (ISRG
+Root X1); if your server uses a different CA, replace that public trust root.
+Clock synchronization must succeed before a verified connection can start.
+
+## 2. Personalize the assistant
+
+Edit **[personality.json](personality.json)**. This is the place for the name,
+product creator, tone, facts and rules that the assistant should know.
+
+```json
+{
+  "assistantName": "Lumo",
+  "productName": "LumoQB",
+  "creatorName": "Zixopas Lab",
+  "creatorRole": "designed and developed the hardware and product experience"
+}
+```
+
+This is an excerpt: keep the other fields in the actual file. Add your own
+approved information to `facts`; use `boundaries` for things it should not
+invent or claim to do. `tone` and `answerStyle` control how it replies.
+The default distinguishes **Zixopas Lab's hardware/product work** from
+**OpenAI's AI models**.
+
+The firmware build automatically generates its displayed name from this file.
+The backend uses the same file for both the Live voice model and its text
+reasoning model. Deploy your edited profile with your own backend; changing
+only a local file cannot change an unrelated shared production service.
+Restart the backend and start a new voice session after editing. Rebuild and
+flash the firmware if the displayed name changes. The name supports 1–24
+printable ASCII characters; other profile fields may use Unicode.
+
+## 3. Run your backend
+
+Requires Node.js 22 or newer and your own OpenAI API project with access to the
+configured models. No OpenAI key goes into the cube.
+
+```powershell
+cd backend
+npm ci
+Copy-Item .env.example .env
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+Save the generated token as `LUMO_DEVICE_TOKEN` in `.env` and use the same value
+in firmware `local_config.h`. Set `OPENAI_API_KEY` **only on your server**.
+Then:
+
+```powershell
+npm start
+```
+
+Node listens on `127.0.0.1:8787`. Put a WebSocket-capable HTTPS reverse proxy
+in front of it; [backend/Caddyfile.example](backend/Caddyfile.example) is a
+starting configuration for your domain. `/health` returns a readiness check.
+Do not put `.env` or configured firmware binaries into Git.
+
+Defaults match the source conversation implementation: `gpt-live-1.1`, voice
+`marin`, and delegated text model `gpt-6.1-terra`. Change their environment
+variables if your project needs other supported models. Web search is
+available for current information; this edition has no device-control tools.
+
+This is a single-user, single-process backend. Its shared in-memory lease
+allows only one active voice session for the configured token. It has no
+daily test cap or Redis dependency. Voice sessions are bounded to three
+minutes; firmware disconnects after approximately 30 seconds of inactivity.
+Provider usage still incurs normal API charges while connected, including
+muted standby. Production multi-user deployment needs per-user provisioning
+and shared admission/billing controls; do not share one token with customers.
+
+## 4. Build and upload
+
+From the repository root, using PlatformIO CLI or the VS Code PlatformIO extension:
+
+```powershell
+pio run -e ai_assistance
+pio run -e ai_assistance -t upload --upload-port COM3
+pio device monitor --port COM3 --baud 115200
+```
+
+This targets the original **16 MB ESP32**, without PSRAM. The partition layout
+keeps the existing full firmware's offsets. Upload replaces the running
+application with the AI-only edition. Review the port before uploading.
+
+The main audio settings are in `include/AiConfig.h`: one-second silence cutoff,
+15 seconds to begin speaking, an eight-second utterance limit measured from
+detected speech, and 100% software volume. Microphone and speaker take turns
+because they share I2S clocks. The face uses a minimal blink/gaze/mouth
+animation rather than importing the full firmware's theme system.
+
+## 5. Test text conversation from the terminal
+
+With your backend running locally, from the repository root:
+
+```powershell
+node --env-file=backend/.env tools/chat.mjs
+```
+
+If you already configured `include/local_config.h`, you can instead run
+`node tools/chat.mjs` against its HTTPS backend. The key remains server-side.
+The terminal remembers up to ten turns in RAM, `/reset` clears history and
+`/exit` quits. Replies use slow typing with comma/period pauses. This is a
+display effect after the answer arrives, not token streaming. Closing the
+terminal clears its history. Text requests do not open Live audio sessions.
+
+## Verification and source
+
+```powershell
+cd backend
+npm test
+```
+
+The project was extracted/adapted from `Zixopaslab/lumoqb`, branch
+`AI_Assistance`, source commit `6b8c2bb`. It retains the bounded PCM queue,
+verified WebSocket protocol, resampling, credit-based playback, provider
+keepalive, turn memory and timeout/reconnect behavior. It replaces the
+monolithic application glue with the AI-only boot/audio/display coordinator.
+
+The ESP32 build and 18 backend tests pass. Tests use a mock provider for
+two-turn audio, admission, authentication, backpressure, session expiry,
+reconnects and custom personality behavior. **This extracted build has not
+yet been flashed or physically voice-tested on a cube.** The existing cube
+firmware and the `01_internet_radio` branch were not changed.
+
+See [docs/architecture.md](docs/architecture.md) for file ownership and timing.

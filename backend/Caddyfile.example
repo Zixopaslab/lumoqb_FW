@@ -1,0 +1,10 @@
+# Run Caddy on the same server as Node. Replace with your public DNS name.
+# A public certificate chaining to ISRG Root X1 matches include/BackendCA.h.
+ai.example.com {
+    tls {
+        issuer acme {
+            dir https://acme-v02.api.letsencrypt.org/directory
+        }
+    }
+    reverse_proxy 127.0.0.1:8787
+}
