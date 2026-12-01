@@ -10,7 +10,7 @@ if not isinstance(name,str) or not name.strip() or len(name)>24 or any(ord(c)<32
 folder=root/".pio/generated"
 folder.mkdir(parents=True,exist_ok=True)
 header=folder/"PersonalityName.h"
-text="#pragma once\nstatic constexpr char AI_ASSISTANT_NAME[]="+json.dumps(name)+";\n"
+text="#pragma once\n#define AI_DEFAULT_ASSISTANT_NAME "+json.dumps(name)+"\n"
 if not header.exists() or header.read_text()!=text:
     header.write_text(text,encoding="utf-8")
 env.Append(CPPPATH=[str(folder)])

@@ -12,6 +12,23 @@ provisioning, companion app, radio, clock/weather/stock apps, dashboard, NFC,
 SD recording, welcome MP3, theme loader or OTA update service. Wi-Fi is only
 used to reach the backend and synchronize the clock for TLS verification.
 
+## Flash without C++ or PlatformIO
+
+Download and extract [the Python flash kit](firmware/ai_assistance/lumoqb-ai-flash-kit.zip).
+Open a terminal in the extracted folder:
+
+```powershell
+python -m pip install -r flash-requirements.txt
+python flash_cube.py --port COM3
+```
+
+It asks for Wi-Fi, your backend URL/device token and the displayed name, then
+uploads the included prebuilt images. Users do not need this source tree or
+a compiler. The OpenAI key stays on the backend. See
+[the Python flashing guide](docs/FLASH_WITH_PYTHON.md) for port selection,
+dry runs and troubleshooting. The source/configuration steps below are for
+maintainers or users who prefer building their own image.
+
 ## 1. Set your hardcoded Wi-Fi and backend
 
 Copy the example; edit the new file:
@@ -59,6 +76,8 @@ The default distinguishes **Zixopas Lab's hardware/product work** from
 **OpenAI's AI models**.
 
 The firmware build automatically generates its displayed name from this file.
+Users of the prebuilt flash kit instead set the displayed name in the flasher;
+keep it consistent with the backend personality.
 The backend uses the same file for both the Live voice model and its text
 reasoning model. Deploy your edited profile with your own backend; changing
 only a local file cannot change an unrelated shared production service.
@@ -157,5 +176,11 @@ two-turn audio, admission, authentication, backpressure, session expiry,
 reconnects and custom personality behavior. **This extracted build has not
 yet been flashed or physically voice-tested on a cube.** The existing cube
 firmware and the `01_internet_radio` branch were not changed.
+
+The Python flasher also passes seven tests for image integrity, configuration
+limits, secret-free output, fixed flash offsets, 16 MB checks and temporary
+file cleanup. esptool independently validates the checksum and SHA-256 digest
+of a personalized real image. The bundled images contain only placeholders.
+No upload to a physical cube was performed while adding the flasher.
 
 See [docs/architecture.md](docs/architecture.md) for file ownership and timing.

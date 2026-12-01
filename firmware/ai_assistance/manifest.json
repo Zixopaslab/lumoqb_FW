@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "project": "lumoqb-ai-assistance",
+  "version": "1.1.0",
+  "chip": "esp32",
+  "flashSize": "16MB",
+  "configuration": "LUMOQB_AI_USER_CONFIG_V1",
+  "files": [
+    {
+      "name": "bootloader.bin",
+      "offset": "0x1000",
+      "size": 17536,
+      "sha256": "a23f2db3a09e9df581a397ade210cce2224b593f8ae563a28f75b5b9795f30b3"
+    },
+    {
+      "name": "partitions.bin",
+      "offset": "0x8000",
+      "size": 3072,
+      "sha256": "6731888b421c3946dac16356659877021e0f46dbd1c55abafa17989eb7265387"
+    },
+    {
+      "name": "boot_app0.bin",
+      "offset": "0xe000",
+      "size": 8192,
+      "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+    },
+    {
+      "name": "firmware.bin",
+      "offset": "0x10000",
+      "size": 1120112,
+      "sha256": "4766f907bf57e384cae09043446603a7f051cbed75b311cdd2b71feb20484af0"
+    }
+  ]
+}

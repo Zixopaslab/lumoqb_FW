@@ -4,6 +4,10 @@ include/local_config.h
 backend/.env
 backend/node_modules/
 *.bin
+!firmware/ai_assistance/*.bin
 *.elf
 *.map
 *.log
+dist/
+__pycache__/
+*.pyc

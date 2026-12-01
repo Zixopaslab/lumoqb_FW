@@ -5,6 +5,7 @@
 | `personality.json` | Owner-editable assistant name, creator, tone, facts and boundaries |
 | `include/local_config.example.h` | Hardcoded SSID/password and backend settings template |
 | `include/AiConfig.h` | Voice timeout, pause, tap and volume settings |
+| `include/AiUserConfig.h`, `src/AiUserConfig.cpp` | Fixed 412-byte image configuration block; compile-time defaults or Python personalization |
 | `tools/personality_header.py` | Generates displayed name during a PlatformIO build |
 | `src/main.cpp` | AI-only boot, tap, listening, reply and idle state coordination |
 | `src/AiBoard.h` | MCP23017, six ST7789 displays and LIS3DH tap register access |
@@ -19,6 +20,9 @@
 | `backend/audio.mjs` | Streaming upsampling/downsampling extracted from the tested backend |
 | `backend/text.mjs` | Bounded authenticated Responses API text test with isolated client history |
 | `tools/chat.mjs` | Interactive terminal test and typing effect |
+| `tools/flash_cube.py` | Source-free image validation, personalization and esptool upload |
+| `tools/package_flasher.py` | Maintainer packaging, refuses configured credentials |
+| `firmware/ai_assistance` | Credential-free prebuilt images, SHA-256 manifest and flash-kit ZIP |
 
 Wi-Fi connects directly using compiled settings. No BLE library, BLE
 provisioning, access point, saved-network service or application menu is linked.

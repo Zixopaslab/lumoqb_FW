@@ -1,10 +1,10 @@
 #pragma once
-#if __has_include("local_config.h")
-#include "local_config.h"
-#else
-#include "local_config.example.h"
-#endif
-#include "PersonalityName.h"
+#include "AiUserConfig.h"
+#define AI_WIFI_SSID aiUserConfiguration.ssid
+#define AI_WIFI_PASSWORD aiUserConfiguration.password
+#define LUMO_AI_BASE_URL aiUserConfiguration.backend
+#define LUMO_AI_DEVICE_TOKEN aiUserConfiguration.deviceToken
+#define AI_ASSISTANT_NAME aiUserConfiguration.assistantName
 
 // AI-only tuning. No BLE, app selection or Wi-Fi provisioning service.
 static constexpr unsigned AI_END_SILENCE_MS=1000;
