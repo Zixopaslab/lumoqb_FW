@@ -20,7 +20,7 @@ export function textHandler({env,fetcher=fetch}){
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000),started=performance.now();
     const abort=()=>controller.abort();res.once('close',abort);
     try{
-      const cfg=liveConfig(env).delegation.responses;
+      const profile=readPersonality(undefined,env),cfg=liveConfig(env,{profile}).delegation.responses;
       const result=await fetcher('https://api.openai.com/v1/responses',{method:'POST',redirect:'error',signal:controller.signal,
         headers:{Authorization:`Bearer ${env.OPENAI_API_KEY}`,'Content-Type':'application/json'},body:JSON.stringify({...cfg,input,store:false,max_output_tokens:2048})});
       if(!result.ok){await result.body?.cancel();return reply(result.status===429?429:502,{error:'provider_unavailable'});}
@@ -29,7 +29,7 @@ export function textHandler({env,fetcher=fetch}){
       const text=content.filter(v=>v.type==='output_text').map(v=>v.text).join('\n');
       if(!text.trim()||text.length>8000)throw Error('invalid_response');
       const sources=content.flatMap(v=>v.annotations??[]).filter(v=>v.type==='url_citation'&&/^https?:\/\//.test(v.url)).map(v=>({title:v.title,url:v.url}));
-      return reply(200,{text,sources,assistantName:readPersonality().assistantName,model:cfg.model,elapsedMs:Math.round(performance.now()-started),usage:body.usage});
+      return reply(200,{text,sources,assistantName:profile.assistantName,model:cfg.model,elapsedMs:Math.round(performance.now()-started),usage:body.usage});
     }catch{if(!res.destroyed)return reply(502,{error:'chat_unavailable'});}
     finally{clearTimeout(timer);res.off('close',abort);}
   };

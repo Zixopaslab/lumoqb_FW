@@ -4,6 +4,12 @@ Use the **original ESP32 / 16 MB LumoQB cube**, a USB data cable and Python
 3.9 or newer. You need your own working AI backend URL and device token.
 The OpenAI key stays on that backend; the flasher never asks for it.
 
+For a hosted backend and editable personalization settings, start with the
+Railway setup button in the branch README:
+https://github.com/Zixopaslab/lumoqb_FW/tree/02_AI_Assistance
+The reusable one-click template is awaiting registration in the maintainer's
+Railway account; the guide explains the current setup and activation steps.
+
 Download `lumoqb-ai-flash-kit.zip` from the `02_AI_Assistance` branch:
 
 https://github.com/Zixopaslab/lumoqb_FW/blob/02_AI_Assistance/firmware/ai_assistance/lumoqb-ai-flash-kit.zip

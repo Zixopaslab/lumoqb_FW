@@ -1,5 +1,13 @@
 # LumoQB — AI Assistance only
 
+<!-- railway-deploy-button:start -->
+[![Set up your AI backend on Railway](https://railway.com/button.svg)](docs/DEPLOY_ON_RAILWAY.md)
+
+Railway setup: create your own backend and personalize it through hosting
+settings. The reusable one-click template link is awaiting registration in
+the maintainer's Railway account; this button currently opens the setup guide.
+<!-- railway-deploy-button:end -->
+
 Branch `02_AI_Assistance` is a standalone PlatformIO project for the original
 **ESP32 / 16 MB LumoQB cube**. It boots directly into the AI assistant and
 shows the same animated face on all six displays. Tap the cube, wait for
@@ -86,6 +94,11 @@ flash the firmware if the displayed name changes. The name supports 1–24
 printable ASCII characters; other profile fields may use Unicode.
 
 ## 3. Run your backend
+
+For hosted setup, follow [Deploy on Railway](docs/DEPLOY_ON_RAILWAY.md). The
+root Dockerfile builds only the Node backend and personality profile. Hosting
+variables let users edit the name, creator, tone and facts without source edits.
+The steps below are the local/server alternative.
 
 Requires Node.js 22 or newer and your own OpenAI API project with access to the
 configured models. No OpenAI key goes into the cube.

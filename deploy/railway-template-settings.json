@@ -1,0 +1,35 @@
+{
+  "name": "LumoQB AI Assistance",
+  "deployUrl": null,
+  "source": "https://github.com/Zixopaslab/lumoqb_FW/tree/02_AI_Assistance",
+  "note": "Maintainer reference for the Railway template editor, not an automatically imported Railway configuration file. Register the template in your Railway account, then run tools/set_railway_button.py with its share URL.",
+  "settings": {
+    "rootDirectory": "/",
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "Dockerfile",
+    "startCommand": null,
+    "healthcheckPath": "/health",
+    "healthcheckTimeoutSeconds": 60,
+    "publicNetworking": true,
+    "targetPort": 8787,
+    "replicas": 1,
+    "sleepApplication": false
+  },
+  "variables": [
+    {"name":"OPENAI_API_KEY","value":"","required":true,"description":"Enter YOUR OpenAI API project key. It remains on your backend. The template author does not supply a key."},
+    {"name":"LUMO_DEVICE_TOKEN","value":"${{secret(64, \"abcdef0123456789\")}}","required":true,"description":"Unique generated device token. Copy its resolved value from your deployed service's Variables into the Python cube flasher. Never use an OpenAI key here."},
+    {"name":"HOST","value":"0.0.0.0","required":true,"description":"Listen on the hosting network."},
+    {"name":"PORT","value":"8787","required":true,"description":"Container port; point public networking to this port."},
+    {"name":"LUMO_ASSISTANT_NAME","value":"Lumo","required":false,"description":"Assistant name, 1-24 printable ASCII characters. Use the same name in the cube flasher."},
+    {"name":"LUMO_PRODUCT_NAME","value":"LumoQB","required":false,"description":"Your product name."},
+    {"name":"LUMO_CREATOR_NAME","value":"Zixopas Lab","required":false,"description":"Who designed your product/hardware. Set the actual creator; the AI provider remains OpenAI."},
+    {"name":"LUMO_CREATOR_ROLE","value":"designed and developed the hardware and product experience","required":false,"description":"What the creator did, written as a phrase after their name."},
+    {"name":"LUMO_TONE","value":"","required":false,"description":"Optional tone override, e.g. warm, playful and friendly. Blank uses personality.json."},
+    {"name":"LUMO_ANSWER_STYLE","value":"","required":false,"description":"Optional answer-style override. Blank uses personality.json."},
+    {"name":"LUMO_FACTS","value":"","required":false,"description":"Extra approved product/personal facts, one per line. These are added to personality.json facts."},
+    {"name":"LUMO_BOUNDARIES","value":"","required":false,"description":"Extra rules, one per line. Base safety/product boundaries stay in place."},
+    {"name":"LUMO_LIVE_MODEL","value":"gpt-live-1.1","required":false,"description":"Live model available to your OpenAI project."},
+    {"name":"LUMO_TEXT_MODEL","value":"gpt-6.1-terra","required":false,"description":"Delegated text reasoning model available to your OpenAI project."},
+    {"name":"LUMO_LIVE_VOICE","value":"marin","required":false,"description":"Voice supported by the selected Live model."}
+  ]
+}
