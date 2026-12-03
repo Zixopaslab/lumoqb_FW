@@ -59,6 +59,11 @@ After restart, the face appears on all six displays. Wait for Wi-Fi and clock
 synchronization, tap, wait for Listening, and speak. The backend certificate
 must chain to the included ISRG Root X1 CA, as described in the main README.
 
+Kit 1.2.0 adds voice-controlled laughing, wondering, crying and dizzy faces.
+Update your backend from the same AI branch as well: the face-acting tool is
+only enabled when both the backend and cube support it. Expressions expire
+automatically and require no SD artwork.
+
 ## If you downloaded the whole repository instead
 
 From its root:

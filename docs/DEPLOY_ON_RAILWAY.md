@@ -97,7 +97,7 @@ memory; it is not a shared customer-account/billing service.
 
 ## Validation
 
-The backend passes 22 local tests, including cloud startup with injected
+The backend passes 33 local tests, including cloud startup with injected
 variables and no `.env` file, personalized voice/text instructions, exclusive
 session admission and multi-turn mock-provider audio. Docker files have been
 reviewed, but a container build and a live Railway deployment have not been

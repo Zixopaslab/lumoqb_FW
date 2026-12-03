@@ -14,6 +14,38 @@ shows the same animated face on all six displays. Tap the cube, wait for
 **Listening**, speak, then pause for a reply. Follow-up questions share the
 connected conversation. Pressing Enter in the serial monitor also starts it.
 
+## Voice-controlled expressions (flash kit 1.2.0)
+
+With the updated backend and AI-only firmware, ask Lumo to act out a face:
+
+| Say, for example | Face animation |
+|---|---|
+| "Can you laugh?" | Happy closed eyes, bouncing face and open laughing mouth |
+| "Can you look wondering or surprised?" | Raised brows, looking-up pupils, question mark and round mouth |
+| "Pretend to cry" | Sad eyebrows, falling blue tears and a sad mouth |
+| "Act dizzy, like you have vertigo" | Rotating spiral eyes and a wavy mouth |
+| "Go back to your normal face" | Neutral blinking face |
+
+The same face appears on all six displays. Expressions normally last eight
+seconds, are bounded to 1–12 seconds, then return to neutral. The voice prompt
+asks for matching playful delivery. Factual questions about vertigo/crying and
+requests not to act should receive normal answers, not a forced expression.
+
+Update both the backend source and firmware. The cube advertises expression
+support; the backend offers the acting tool only to compatible cubes and waits
+for a device acknowledgement before confirming it. Old clients retain normal
+voice behavior. A text-only terminal conversation does not operate the cube.
+No SD artwork, other apps or BLE features are added.
+
+![Host preview of neutral, laugh, wonder, cry and dizzy faces](docs/face-expressions-preview.png)
+
+Preview generated from the firmware drawing operations with host IO stubs;
+the text font is approximate and physical display acceptance remains pending.
+
+The new faces compile and pass mock-provider/policy tests; the animations have
+been inspected through a host rendering of the actual drawing code. Physical
+voice-to-expression acceptance on the standalone cube remains pending.
+
 This branch contains the microphone, speaker, tap sensor, display driver,
 verified Wi-Fi transport and a minimal AI backend. It has **no BLE**, phone
 provisioning, companion app, radio, clock/weather/stock apps, dashboard, NFC,
@@ -126,7 +158,8 @@ Do not put `.env` or configured firmware binaries into Git.
 Defaults match the source conversation implementation: `gpt-live-1.1`, voice
 `marin`, and delegated text model `gpt-6.1-terra`. Change their environment
 variables if your project needs other supported models. Web search is
-available for current information; this edition has no device-control tools.
+available for current information. Compatible cubes can act out the five
+temporary face expressions; other cube application controls are unavailable.
 
 This is a single-user, single-process backend. Its shared in-memory lease
 allows only one active voice session for the configured token. It has no
@@ -184,7 +217,7 @@ verified WebSocket protocol, resampling, credit-based playback, provider
 keepalive, turn memory and timeout/reconnect behavior. It replaces the
 monolithic application glue with the AI-only boot/audio/display coordinator.
 
-The ESP32 build and 18 backend tests pass. Tests use a mock provider for
+The ESP32 build and 33 backend tests pass. Tests use a mock provider for
 two-turn audio, admission, authentication, backpressure, session expiry,
 reconnects and custom personality behavior. **This extracted build has not
 yet been flashed or physically voice-tested on a cube.** The existing cube

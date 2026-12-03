@@ -14,7 +14,7 @@ def main():
     p.add_argument('--build-dir',type=Path,required=True)
     p.add_argument('--boot-app0',type=Path,required=True)
     p.add_argument('--output',type=Path,default=root/'firmware/ai_assistance')
-    p.add_argument('--version',default='1.1.0')
+    p.add_argument('--version',default='1.2.0')
     args=p.parse_args();out=args.output;out.mkdir(parents=True,exist_ok=True)
     cfg=read_configuration((args.build_dir/'firmware.bin').read_bytes())
     if cfg['ssid']!='YOUR_WIFI_NAME' or cfg['password']!='YOUR_WIFI_PASSWORD' or cfg['backend']!='https://ai.example.com' or cfg['deviceToken']:

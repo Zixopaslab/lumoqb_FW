@@ -20,11 +20,11 @@ static bool feed(const uint8_t* p,size_t n){return live.feed(p,n);}
 static bool captureGate(){return live.capturePreparing();}
 static int readReply(uint8_t* p,size_t n){return live.readPCM(p,n);}
 static void serviceSpeaker(){speaker.update();}
-static void disconnectConversation(){mic.stop();speaker.stop();live.cancel();pendingTurn=false;wasSpeaking=false;}
+static void disconnectConversation(){mic.stop();speaker.stop();live.cancel();pendingTurn=false;wasSpeaking=false;board.resetExpression();}
 
 void setup(){
   Serial.begin(115200);board.begin();idle.enter(millis());
-  Serial.println("AI Assistance only: tap cube or press Enter. No other cube apps are included.");
+  Serial.printf("AI Assistance %s; GPT-Live with face expressions. Tap cube or press Enter.\n",AI_FIRMWARE_VERSION);
   WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setSleep(false);WiFi.setAutoReconnect(true);
   if(!strlen(AI_WIFI_SSID)||!strcmp(AI_WIFI_SSID,"YOUR_WIFI_NAME")){
     status="Edit local_config.h";return;
@@ -36,8 +36,13 @@ void setup(){
 void loop(){
   const uint32_t now=millis();
   // Join the microphone producer before the network FIFO can be destroyed.
-  if(live.closing()){mic.stop();speaker.stop();pendingTurn=false;wasSpeaking=false;status=live.broken()?live.retryMessage():"Tap to talk";}
+  if(live.closing()){mic.stop();speaker.stop();board.resetExpression();pendingTurn=false;wasSpeaking=false;status=live.broken()?live.retryMessage():"Tap to talk";}
   live.service();speaker.update();
+  FaceExpression requested;uint32_t expressionMs=0;
+  if(live.takeExpression(requested,expressionMs)){
+    live.expressionResult(board.setExpression(requested,expressionMs));
+    Serial.printf("AI: face expression %u for %lu ms.\n",unsigned(requested),(unsigned long)expressionMs);
+  }
   if(WiFi.status()!=WL_CONNECTED){
     if(live.active())disconnectConversation();
     if(strcmp(AI_WIFI_SSID,"YOUR_WIFI_NAME")&&strlen(AI_WIFI_SSID)&&now-wifiAttemptAt>=20000){WiFi.reconnect();wifiAttemptAt=now;}

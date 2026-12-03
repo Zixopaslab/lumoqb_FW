@@ -6,7 +6,7 @@ import WebSocket,{WebSocketServer} from 'ws';
 import {createLiveCubeServer} from './live-cube.mjs';
 const token='test-only-cube-live-token-123456789012345';
 const env={OPENAI_API_KEY:'test',LUMO_LIVE_ENABLED:'1',LUMO_PILOT_TOKEN_SHA256:createHash('sha256').update(token).digest('hex')};
-async function setup(t,{continuousSilence=false,delegationDelay=0,sessionMs=180000,replyMs=25000,stalledReply=false,idleCloseMs=0,peerPingMs=10000,peerTimeoutMs=25000,}={}){
+async function setup(t,{continuousSilence=false,delegationDelay=0,sessionMs=180000,replyMs=25000,stalledReply=false,idleCloseMs=0,peerPingMs=10000,peerTimeoutMs=25000,functionCalls=[],expressionAckMs=2500}={}){
   const provider=new WebSocketServer({host:'127.0.0.1',port:0});await once(provider,'listening');let connections=0,turns=0;const events=[];
   const audioPackets=[],providerMessages=[];
   provider.on('connection',ws=>{connections++;let initialized=false,lastAudioAt=Date.now();
@@ -24,6 +24,11 @@ async function setup(t,{continuousSilence=false,delegationDelay=0,sessionMs=1800
       ws.send(JSON.stringify({type:'session.input_audio.muted'}));
       if(e.event_id==='standby-mute')return;
       if(initialized){turns++;const pcm=Buffer.alloc(stalledReply?480:48000,37);
+        if(functionCalls.length){
+          ws.send(JSON.stringify({type:'response.event',event:{type:'response.created',response:{id:'expression_response'}}}));
+          for(const item of functionCalls)ws.send(JSON.stringify({type:'response.event',event:{type:'response.output_item.done',item}}));
+          ws.send(JSON.stringify({type:'response.event',event:{type:'response.completed',response:{id:'expression_response'}}}));return;
+        }
         if(stalledReply)ws.send(JSON.stringify({type:'session.delegation.created',delegation:{id:'stalled',response_id:'stalled-response',target:'responses'}}));
         if(delegationDelay){ws.send(JSON.stringify({type:'session.delegation.created',delegation:{id:'delegation-test',response_id:'response-test',target:'responses'}}));ws.send(JSON.stringify({type:'response.event',delegation_id:'delegation-test',event:{type:'response.created',response:{id:'response-test'}}}));}
         ws.send(JSON.stringify({type:'session.output_audio.delta',delta:pcm.toString('base64')}));
@@ -35,15 +40,49 @@ async function setup(t,{continuousSilence=false,delegationDelay=0,sessionMs=1800
   });});
   const db={active:null,released:0,activations:0,reserveStandby:async(owner,lease)=>{if(db.active)return 'busy';db.active=lease;return 'ok';},activate:async()=>{db.activations++;return 'ok';},release:async(owner,lease)=>{if(db.active===lease)db.active=null;db.released++;}};
   const logs=[];
-  const server=createLiveCubeServer({env,storeFactory:()=>db,quietMs:30,sessionMs,replyMs,peerPingMs,peerTimeoutMs,log:summary=>logs.push(summary),connect:()=>new WebSocket(`ws://127.0.0.1:${provider.address().port}`)});
+  const server=createLiveCubeServer({env,storeFactory:()=>db,quietMs:30,sessionMs,replyMs,peerPingMs,peerTimeoutMs,expressionAckMs,log:summary=>logs.push(summary),connect:()=>new WebSocket(`ws://127.0.0.1:${provider.address().port}`)});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));const clients=[];
   t.after(async()=>{for(const ws of clients)ws.terminate();for(const ws of provider.clients)ws.terminate();await new Promise(r=>server.close(r));await new Promise(r=>provider.close(r));});
-  function client(auth=token,autoPong=true){const ws=new WebSocket(`ws://127.0.0.1:${server.address().port}/api/lumo-live-cube`,{headers:{Authorization:`Bearer ${auth}`},autoPong});clients.push(ws);const queue=[],waiters=[];
+  function client(auth=token,autoPong=true,expressions=false){const ws=new WebSocket(`ws://127.0.0.1:${server.address().port}/api/lumo-live-cube`,{headers:{Authorization:`Bearer ${auth}`,...(expressions?{'X-Lumo-Expressions':'1'}:{})},autoPong});clients.push(ws);const queue=[],waiters=[];
     ws.on('message',(raw,binary)=>{const value=binary?Buffer.from(raw):JSON.parse(raw);if(waiters.length)waiters.shift()(value);else queue.push(value);});ws.on('error',()=>{});
     const next=()=>queue.length?Promise.resolve(queue.shift()):new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('event timeout')),3000);waiters.push(value=>{clearTimeout(timer);resolve(value);});});
     return {ws,next,queue};}
   return {client,db,events,logs,audioPackets,providerMessages,connections:()=>connections,turns:()=>turns};
 }
+
+const expressionCall=(name,id='expression-call')=>({type:'function_call',call_id:id,name:'set_face_expression',arguments:JSON.stringify({expression:name,duration_ms:8000})});
+async function startQuestion(c){assert.equal((await c.next()).type,'ready');c.ws.send(JSON.stringify({type:'listen'}));assert.equal((await c.next()).type,'listening');for(let i=0;i<8;i++)c.ws.send(Buffer.alloc(960));c.ws.send(JSON.stringify({type:'commit'}));}
+async function drainReply(c){assert.equal((await c.next()).type,'reply_start');for(;;){const e=await c.next();if(Buffer.isBuffer(e))c.ws.send(JSON.stringify({type:'credit',bytes:e.length}));else{assert.equal(e.type,'reply_end');break;}}}
+
+for(const name of ['laugh','wonder','cry','dizzy'])test('voice expression '+name+' waits for a cube acknowledgement then continues the reply',async t=>{
+  const s=await setup(t,{functionCalls:[expressionCall(name)]}),c=s.client(token,true,true);await startQuestion(c);
+  const action=await c.next();assert.equal(action.type,'expression');assert.equal(action.name,name);assert.equal(action.durationMs,8000);
+  assert(!s.providerMessages.some(v=>v.type==='response.create'));
+  const config=s.providerMessages.find(v=>v.type==='session.start').session;
+  assert(config.delegation.responses.tools.some(v=>v.name==='set_face_expression'));
+  c.ws.send(JSON.stringify({type:'expression_result',id:action.id,ok:true}));await drainReply(c);
+  const result=s.providerMessages.find(v=>v.type==='response.item.create');assert.equal(JSON.parse(result.item.output).status,'applied');
+});
+
+test('duplicate expression tool events apply once and request only one continuation',async t=>{
+  const item=expressionCall('laugh'),s=await setup(t,{functionCalls:[item,item]}),c=s.client(token,true,true);await startQuestion(c);
+  const action=await c.next();c.ws.send(JSON.stringify({type:'expression_result',id:action.id,ok:true}));await drainReply(c);
+  assert.equal(s.providerMessages.filter(v=>v.type==='response.item.create').length,1);assert.equal(s.events.filter(v=>v==='response.create').length,1);
+});
+
+test('unacknowledged/rejected expressions report an error instead of claiming application',async t=>{
+  for(const reject of [false,true])await t.test(reject?'rejected':'timed out',async t=>{
+    const s=await setup(t,{functionCalls:[expressionCall('cry')],expressionAckMs:50}),c=s.client(token,true,true);await startQuestion(c);
+    const action=await c.next();if(reject)c.ws.send(JSON.stringify({type:'expression_result',id:action.id,ok:false}));await drainReply(c);
+    const result=JSON.parse(s.providerMessages.find(v=>v.type==='response.item.create').item.output);assert.equal(result.error,reject?'device_rejected':'device_timeout');assert(!result.status);
+  });
+});
+
+test('legacy clients never receive expression messages or expression tools',async t=>{
+  const s=await setup(t,{functionCalls:[expressionCall('dizzy')]}),c=s.client();await startQuestion(c);await drainReply(c);
+  assert(!s.providerMessages.find(v=>v.type==='session.start').session.delegation.responses.tools.some(v=>v.name==='set_face_expression'));
+  assert.equal(JSON.parse(s.providerMessages.find(v=>v.type==='response.item.create').item.output).error,'unsupported_tool');
+});
 
 test('cube native voice keeps one provider session across two credited PCM replies',async t=>{
   const s=await setup(t),c=s.client();assert.equal((await c.next()).type,'ready');

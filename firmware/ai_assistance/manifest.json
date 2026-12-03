@@ -1,7 +1,7 @@
 {
   "format": 1,
   "project": "lumoqb-ai-assistance",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "chip": "esp32",
   "flashSize": "16MB",
   "configuration": "LUMOQB_AI_USER_CONFIG_V1",
@@ -27,8 +27,8 @@
     {
       "name": "firmware.bin",
       "offset": "0x10000",
-      "size": 1120112,
-      "sha256": "4766f907bf57e384cae09043446603a7f051cbed75b311cdd2b71feb20484af0"
+      "size": 1123072,
+      "sha256": "52b8961db1dd634eec334fb6321de8db94bf1c4ce23d9f03362ea9dd587c5e0b"
     }
   ]
 }

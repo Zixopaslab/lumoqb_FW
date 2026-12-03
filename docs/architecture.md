@@ -9,6 +9,8 @@
 | `tools/personality_header.py` | Generates displayed name during a PlatformIO build |
 | `src/main.cpp` | AI-only boot, tap, listening, reply and idle state coordination |
 | `src/AiBoard.h` | MCP23017, six ST7789 displays and LIS3DH tap register access |
+| `include/FaceExpression.h` | Allowed face names and bounded temporary-expression lifetime |
+| `backend/expressions.mjs` | Strict face-acting tool schema and argument validator |
 | `lib/LumoDisplay` | Existing RGB666 display driver and text font data |
 | `src/AiAudio.h` | SPH0645 microphone worker and nonblocking PCM speaker playback |
 | `src/LumoLive.h` | Verified WSS connection, audio credits, reconnect and PCM FIFO ownership |
@@ -44,9 +46,20 @@ about 30 seconds of inactivity closes the paid session. A three-minute hard
 limit requires another tap. No transcript or audio is saved to SD or logged
 by production backend code. Numeric lifecycle/timing diagnostics are retained.
 
+The cube advertises `X-Lumo-Expressions: 1`. That enables the backend's
+`set_face_expression` tool for neutral/laugh/wonder/cry/dizzy only. It sends a
+small `expression` message with an ID, enum name and 1–12 second duration.
+The network worker publishes a fixed mailbox; the main loop updates the face
+policy and acknowledges it through the worker. The backend returns an applied
+result only after that acknowledgement and resumes the delegated response.
+Duplicate calls are ignored; unsupported, rejected or timed-out actions do not
+claim success. Old clients never receive expression commands. A normal reply
+does not automatically infer or assign a mood. No transcripts are logged.
+
 The model can use web search, but it cannot open weather/stock/clock screens,
 set alarms, change Wi-Fi, manipulate BLE or invoke other applications. Those
-features are not in this branch. The personality file is loaded from the
+features are not in this branch. Face acting is the only supported visual
+command. The personality file is loaded from the
 operator's server, never accepted as an unauthenticated device override.
 
 For the original cube, verify after configuration: all six displays remain

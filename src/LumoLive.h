@@ -7,6 +7,7 @@
 #include <ArduinoJson.h>
 #include "BackendCA.h"
 #include "AiConfig.h"
+#include "FaceExpression.h"
 #include <atomic>
 
 static std::atomic<size_t> lumoLastAllocationFailure{0};
@@ -23,6 +24,9 @@ class LumoLiveCube {
   std::atomic<uint32_t> retryAfter{0};
   std::atomic<bool> standbyRequested{false},releaseFifo{false};
   std::atomic<int> failureKind{0}; // 1: session ended; 2: daily quota.
+  std::atomic<int> expressionState{0}; // 0 free, 1 main-loop request, 2 acknowledgement.
+  char expressionId[33]={};FaceExpression requestedExpression=FaceExpression::Neutral;
+  uint32_t expressionDuration=0;bool expressionAccepted=false;
   WiFiClientSecure* client=nullptr;LumoPcmQueue* fifo=nullptr;
   bool reading=false,refilling=false,statsPrinted=false;
   uint32_t refillAt=0,refillWaitMs=0;unsigned refillCount=0;
@@ -57,7 +61,7 @@ class LumoLiveCube {
     const String seed=String(reinterpret_cast<char*>(key))+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     mbedtls_sha1_ret(reinterpret_cast<const uint8_t*>(seed.c_str()),seed.length(),digest);
     mbedtls_base64_encode(expected,sizeof(expected),&n,digest,20);expected[n]=0;
-    const String request=String("GET /api/lumo-live-cube HTTP/1.1\r\nHost: ")+host+"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: "+reinterpret_cast<char*>(key)+"\r\nAuthorization: Bearer "+LUMO_AI_DEVICE_TOKEN+"\r\n\r\n";
+    const String request=String("GET /api/lumo-live-cube HTTP/1.1\r\nHost: ")+host+"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nX-Lumo-Expressions: 1\r\nSec-WebSocket-Key: "+reinterpret_cast<char*>(key)+"\r\nAuthorization: Bearer "+LUMO_AI_DEVICE_TOKEN+"\r\n\r\n";
     if(client->write(reinterpret_cast<const uint8_t*>(request.c_str()),request.length())!=request.length())return false;
     String line;bool status=false,upgrade=false,connection=false,accept=false;size_t bytes=0;const uint32_t at=millis();
     while(!stopping&&millis()-at<15000&&bytes<4096){
@@ -82,6 +86,12 @@ class LumoLiveCube {
     if(opcode==10)return;if(opcode==8){fault("server closed session");return;}
     incoming[length]=0;StaticJsonDocument<768> doc;
     if(deserializeJson(doc,incoming)){fault("invalid server message");return;}const char* type=doc["type"]|"";
+    if(!strcmp(type,"expression")){
+      const char* id=doc["id"]|"";FaceExpression value;
+      const uint32_t duration=doc["durationMs"]|0UL;
+      if(expressionState.load()!=0||strlen(id)!=32||strspn(id,"0123456789abcdef")!=32||!doc["durationMs"].is<uint32_t>()||duration<1000||duration>12000||!parseFaceExpression(doc["name"]|"",value)){fault("invalid expression request");return;}
+      strlcpy(expressionId,id,sizeof(expressionId));requestedExpression=value;expressionDuration=duration;expressionState.store(1);return;
+    }
     if(!strcmp(type,"ready")&&phase==Connecting){phase=Ready;Serial.printf("Lumo Live: model ready in %lu ms; heap %u, largest %u.\n",(unsigned long)(millis()-opened),ESP.getFreeHeap(),ESP.getMaxAllocHeap());}
     else if(!strcmp(type,"standby")&&phase==Parking){releaseFifo=true;phase=Ready;Serial.println("Lumo Live: ready in standby; provider input muted.");}
     else if(!strcmp(type,"listening")&&phase==Starting)phase=Capture;
@@ -118,6 +128,10 @@ class LumoLiveCube {
     if(!self.stopping)Serial.printf("Lumo Live: TLS ready; audio queue deferred until tap; heap %u, largest %u.\n",ESP.getFreeHeap(),ESP.getMaxAllocHeap());
     while(!self.stopping){
       self.poll();if(self.stopping)break;
+      if(self.expressionState.load()==2){
+        char reply[112];snprintf(reply,sizeof(reply),"{\"type\":\"expression_result\",\"id\":\"%s\",\"ok\":%s}",self.expressionId,self.expressionAccepted?"true":"false");
+        if(!self.text(reply)){self.fault("expression acknowledgement failed");break;}self.expressionState.store(0);
+      }
       if(millis()-self.pingAt>=10000){self.pingAt=millis();if(!self.text("{\"type\":\"ping\"}")){self.fault("keepalive failed");break;}}
       if(millis()-self.pongAt>=30000){self.fault("keepalive timeout");break;}
       if(self.standbyRequested.exchange(false)){
@@ -148,6 +162,10 @@ class LumoLiveCube {
     if(self.client->connected())self.text("{\"type\":\"close\"}");self.client->stop();self.workerDone=true;vTaskDelete(nullptr);
   }
 public:
+  bool takeExpression(FaceExpression& value,uint32_t& duration){
+    if(stopping||expressionState.load()!=1)return false;value=requestedExpression;duration=expressionDuration;return true;
+  }
+  void expressionResult(bool ok){if(expressionState.load()==1){expressionAccepted=ok;expressionState.store(2);}}
   bool available()const{return strlen(LUMO_AI_DEVICE_TOKEN)>0;}
   const char* retryMessage()const{
     if(failureKind==2)return "Live limit reached - try later";
@@ -188,7 +206,7 @@ public:
     WiFi.scanDelete();
     static bool allocationHook=false;
     if(!allocationHook)allocationHook=heap_caps_register_failed_alloc_callback(lumoRecordAllocationFailure)==ESP_OK;
-    failed=false;failureKind=0;retryAfter=0;standbyRequested=releaseFifo=false;
+    failed=false;failureKind=0;retryAfter=0;standbyRequested=releaseFifo=false;expressionState=0;
     client=new(std::nothrow) WiFiClientSecure;workerDone=true;
     stopping=false;failed=false;captureFinished=false;replyEnded=false;playable=false;delivered=false;credit=0;firstPcmAt=0;refilling=statsPrinted=false;refillWaitMs=refillCount=0;headerUsed=used=0;reading=false;phase=Connecting;opened=millis();
     if(!client){fault("TLS client unavailable");service();return false;}workerDone=false;

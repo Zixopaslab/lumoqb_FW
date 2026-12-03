@@ -7,6 +7,7 @@
 #define AI_ASSISTANT_NAME aiUserConfiguration.assistantName
 
 // AI-only tuning. No BLE, app selection or Wi-Fi provisioning service.
+static constexpr char AI_FIRMWARE_VERSION[]="1.2.0";
 static constexpr unsigned AI_END_SILENCE_MS=1000;
 static constexpr unsigned AI_NO_SPEECH_MS=15000;
 static constexpr unsigned AI_MAX_UTTERANCE_MS=8000;

@@ -4,11 +4,12 @@ import WebSocket,{WebSocketServer} from 'ws';
 import {authenticate} from './auth.mjs';
 import {LiveStore,liveConfig} from './config.mjs';
 import {Upsample24,Pcm24Resampler} from './audio.mjs';
+import {validateExpression} from './expressions.mjs';
 const standbySilence=Buffer.alloc(4800).toString('base64'); // 100 ms, 24 kHz mono PCM16; never microphone input.
 
 // Half-duplex adapter for the original cube. Credits bound device-side audio
 // memory; one provider session retains dialogue across all spoken turns.
-export function createLiveCubeServer({env=process.env,storeFactory=()=>new LiveStore(env),defer=()=>{},quietMs=1500,sessionMs=180000,replyMs=25000,peerPingMs=10000,peerTimeoutMs=25000,
+export function createLiveCubeServer({env=process.env,storeFactory=()=>new LiveStore(env),defer=()=>{},quietMs=1500,sessionMs=180000,replyMs=25000,peerPingMs=10000,peerTimeoutMs=25000,expressionAckMs=2500,
   log=summary=>console.info('Lumo Live cube lifecycle',JSON.stringify(summary)),
   connect=()=>new WebSocket('wss://api.openai.com/v1/live/sessions',{headers:{Authorization:`Bearer ${env.OPENAI_API_KEY}`},maxPayload:262144,perMessageDeflate:false,handshakeTimeout:15000})}={}){
   const server=http.createServer((req,res)=>{res.writeHead(426);res.end('WebSocket required');});
@@ -19,13 +20,15 @@ export function createLiveCubeServer({env=process.env,storeFactory=()=>new LiveS
     if(!owner||env.LUMO_LIVE_ENABLED!=='1'||!env.OPENAI_API_KEY){socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');return;}
     sockets.handleUpgrade(req,socket,head,peer=>{
       let resolve;const lifetime=new Promise(r=>resolve=r);defer(lifetime);
-      sockets.emit('connection',peer,owner+'-cube',resolve);
+      sockets.emit('connection',peer,owner+'-cube',resolve,req.headers['x-lumo-expressions']==='1');
     });
   });
-  sockets.on('connection',(peer,owner,resolve)=>{
+  sockets.on('connection',(peer,owner,resolve,expressions)=>{
       let upstream,store,lease,id,closed=false,activated=false,state='admission',credit=0,queued=0,generated=0,started=false,ended=false;
     let input,output,turnBytes=0,queue=[],quietTimer,admission,setupTimer,turnIndex=0,lastVoiceAt=0,lastBackendAt=0;
     const pendingDelegations=new Set();
+    const expressionRequests=new Map(),toolJobs=new Set(),toolCalls=new Set();
+    let toolCount=0,toolBatch=0,completedBatch=0,toolsComplete=false;
     const connectedAt=Date.now();let peerAt=connectedAt,failureReason=null,sessionInputBytes=0,sessionOutputBytes=0,micPeak=0,micEnergy=0,micSamples=0;
     const send=msg=>{if(peer.readyState!==WebSocket.OPEN||peer.bufferedAmount>32768)throw Error('peer_backpressure');peer.send(JSON.stringify(msg));};
     const provider=msg=>{if(upstream?.readyState!==WebSocket.OPEN||upstream.bufferedAmount>65536)throw Error('provider_backpressure');upstream.send(JSON.stringify(msg));};
@@ -34,12 +37,41 @@ export function createLiveCubeServer({env=process.env,storeFactory=()=>new LiveS
     const release=async()=>{await admission?.catch(()=>{});if(store&&lease)await store.release(owner,lease,id).catch(()=>{});};
     const cleanup=()=>{
       if(closed)return;closed=true;for(const timer of timers)clearTimeout(timer);
+      for(const complete of expressionRequests.values())complete({error:'device_disconnected'});expressionRequests.clear();
       log({reason:failureReason||'peer_closed',state,ageMs:Date.now()-connectedAt,turns:turnIndex,inputBytes:sessionInputBytes,outputBytes:sessionOutputBytes,turnInputBytes:turnBytes,turnOutputBytes:generated,pendingDelegations:pendingDelegations.size,micPeak,micRms:micSamples?Math.round(Math.sqrt(micEnergy/micSamples)):0});
       let drained=Promise.resolve();
       if(upstream?.readyState===WebSocket.OPEN){drained=new Promise(done=>{const timer=setTimeout(()=>{upstream.terminate();done();},2000);upstream.once('close',()=>{clearTimeout(timer);done();});});try{provider({type:'session.close'});}catch{upstream.terminate();}}else upstream?.terminate();
       void Promise.allSettled([release(),drained]).finally(resolve);
     };
     const fail=code=>{if(closed)return;failureReason=code;try{send({type:'error',code});}catch{}peer.close(1011,'live cube unavailable');cleanup();};
+    const continueTools=()=>{
+      if(closed||!toolsComplete||toolJobs.size||completedBatch===toolBatch)return;
+      completedBatch=toolBatch;provider({type:'response.create'});
+    };
+    const handleTool=item=>{
+      if(typeof item.call_id!=='string'||item.call_id.length>128||toolCalls.has(item.call_id))return;
+      if(toolCalls.size>=64){fail('tool_limit');return;}
+      toolCalls.add(item.call_id);++toolBatch;
+      const job=(async()=>{
+        let result;
+        try{
+          if(!expressions||item.name!=='set_face_expression')result={error:'unsupported_tool'};
+          else if(++toolCount>4)result={error:'tool_limit'};
+          else{
+            const action=validateExpression(JSON.parse(item.arguments));
+            result=await new Promise(resolve=>{
+              if(closed||expressionRequests.size){resolve({error:'device_busy'});return;}
+              const id=randomUUID().replaceAll('-','');
+              const timer=later(()=>{expressionRequests.delete(id);resolve({error:'device_timeout'});},expressionAckMs);
+              expressionRequests.set(id,value=>{clearTimeout(timer);resolve(value);});
+              try{send({type:'expression',id,...action});}catch{expressionRequests.delete(id);clearTimeout(timer);resolve({error:'device_disconnected'});}
+            });
+          }
+        }catch{result={error:'invalid_expression'};}
+        if(!closed)provider({type:'response.item.create',item:{type:'function_call_output',call_id:item.call_id,output:JSON.stringify(result)}});
+      })();
+      toolJobs.add(job);void job.catch(()=>fail('tool_failed')).finally(()=>{toolJobs.delete(job);try{continueTools();}catch{fail('tool_failed');}});
+    };
     const flush=()=>{
       if(state!=='reply'||closed)return;
       if(queue.length&&!started){send({type:'reply_start'});started=true;}
@@ -68,7 +100,7 @@ export function createLiveCubeServer({env=process.env,storeFactory=()=>new LiveS
         upstream=connect();state='connecting';
         upstream.on('open',()=>{
           try{
-          const session=liveConfig(env);delete session.client;
+          const session=liveConfig(env,{expressions});delete session.client;
           session.audio={format:{type:'audio/pcm',rate:24000},output:session.audio.output};
           session.instructions+=' This device takes turns listening and speaking. Do not make listening sounds, acknowledgments, or backchannels. Wait for a complete question, then give one concise complete answer without a long pause inside it.';
           provider({type:'session.start',session});
@@ -83,12 +115,15 @@ export function createLiveCubeServer({env=process.env,storeFactory=()=>new LiveS
             }
             if(event.type==='response.event'){
               const nested=event.event;
+              if(nested?.type==='response.created')toolsComplete=false;
+              if(nested?.type==='response.output_item.done'&&nested.item?.type==='function_call')handleTool(nested.item);
               const keys=[event.delegation_id,nested?.response?.id].filter(key=>typeof key==='string');
               if(['response.created','response.in_progress'].includes(nested?.type))for(const key of keys)pendingDelegations.add(key);
               if(['response.completed','response.failed','response.incomplete'].includes(nested?.type)){
                 for(const key of keys)pendingDelegations.delete(key);lastBackendAt=Date.now();
                 const code=nested.response?.error?.code;
                 log({event:'backend_response',status:nested.type,code:typeof code==='string'&&/^[a-z_]{1,64}$/.test(code)?code:null});
+                toolsComplete=nested.type==='response.completed';continueTools();
               }
             }
             if(event.type==='error'){fail('provider_error');return;}
@@ -112,7 +147,7 @@ export function createLiveCubeServer({env=process.env,storeFactory=()=>new LiveS
               lastVoiceAt=Date.now();clearTimeout(quietTimer);
               // GPT-Live has no output-audio-done event. This adapter uses an
               // explicit quiet window, never a fabricated provider EOF.
-              quietTimer=later(function finishOutput(){try{if(state==='capture'||pendingDelegations.size||Date.now()-Math.max(lastVoiceAt,lastBackendAt)<quietMs){quietTimer=later(finishOutput,quietMs);return;}if(state!=='reply')return;publish(output.push(Buffer.alloc(0),true));ended=true;flush();}catch{fail('audio_end_failed');}},quietMs);
+              quietTimer=later(function finishOutput(){try{if(state==='capture'||pendingDelegations.size||toolJobs.size||Date.now()-Math.max(lastVoiceAt,lastBackendAt)<quietMs){quietTimer=later(finishOutput,quietMs);return;}if(state!=='reply')return;publish(output.push(Buffer.alloc(0),true));ended=true;flush();}catch{fail('audio_end_failed');}},quietMs);
             }
             if(event.type==='session.closed'){peer.close(1000,'session closed');cleanup();}
           }catch(error){console.info('Lumo Live cube event failure',JSON.stringify({type:typeof event?.type==='string'?event.type.slice(0,80):'unknown',state,reason:['missing_session','unexpected_audio','invalid_audio','reply_too_long','speech_duration_limit','audio_backpressure','peer_backpressure'].includes(error.message)?error.message:'invalid_event'}));fail('invalid_provider_event');}
@@ -141,13 +176,17 @@ export function createLiveCubeServer({env=process.env,storeFactory=()=>new LiveS
           const pcm=input.push(raw);if(pcm.length)provider({type:'session.input_audio.append',audio:pcm.toString('base64')});return;
         }
         const msg=JSON.parse(raw);
-        if(msg.type==='listen'){
+        if(msg.type==='expression_result'){
+          const complete=expressionRequests.get(msg.id);
+          if(!expressions||!complete||typeof msg.ok!=='boolean')throw Error('invalid_message');
+          expressionRequests.delete(msg.id);complete(msg.ok?{status:'applied',note:'The requested temporary face animation has started on all six displays.'}:{error:'device_rejected'});
+        }else if(msg.type==='listen'){
           if(!['ready','played'].includes(state))throw Error('busy');
           state='admitting';
           void (async()=>{
             if(!activated){admission=store.activate(owner,lease);const result=await admission;if(result!=='ok'){fail(result);return;}activated=true;}
             if(closed)return;
-            ++turnIndex;state='unmuting';credit=0;queue=[];queued=generated=turnBytes=lastVoiceAt=micPeak=micEnergy=micSamples=0;started=ended=false;input=new Upsample24();output=new Pcm24Resampler(20);
+            ++turnIndex;toolCount=0;state='unmuting';credit=0;queue=[];queued=generated=turnBytes=lastVoiceAt=micPeak=micEnergy=micSamples=0;started=ended=false;input=new Upsample24();output=new Pcm24Resampler(20);
             provider({type:'session.input_audio.unmute'});
           })().catch(()=>fail('setup_failed'));
         }else if(msg.type==='standby'){
