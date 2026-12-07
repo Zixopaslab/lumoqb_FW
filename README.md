@@ -17,3 +17,7 @@ Branch `01_internet_radio` layout:
 | `include/knobes.h` | Timing constants (`RADIO_*`) and build config |
 | `app/world-directory.js` | Phone-side station search and validation |
 | `docs/internet-radio-architecture.html` | Architecture diagram and notes |
+
+## License
+
+Zixopas Lab LLC's materials are available for personal, noncommercial learning and testing under the [LumoQB Personal and Educational Use License](LICENSE.md). Commercial use requires prior written permission. Patent and trademark rights are reserved. Third-party components retain their own licenses.
