@@ -230,3 +230,7 @@ of a personalized real image. The bundled images contain only placeholders.
 No upload to a physical cube was performed while adding the flasher.
 
 See [docs/architecture.md](docs/architecture.md) for file ownership and timing.
+
+## License
+
+Zixopas Lab LLC's materials are available for personal, noncommercial learning and testing under the [LumoQB Personal and Educational Use License](LICENSE.md). Commercial use requires prior written permission. Patent and trademark rights are reserved. Third-party components retain their own licenses.
